@@ -27,6 +27,9 @@ Below your holdings, a **News & signals** card watches the news for everything y
 
    It also writes a brief on what those stories mean for the named holdings (position sizes are never sent, so the brief does not rank a "main" risk) and a sentiment for each holding.
 3. The brief rescans every 15 minutes while the app is open. Stories you haven't seen before are marked **New**, and new *high-impact* stories also pop up as a notification.
+4. **Push alerts:** tap the bell in the News card to get a push notification for every new *high-impact* story, even when the app is closed. The server rescans your holdings every `PUSH_CHECK_MINUTES` (15 by default) and only alerts on stories published in the last 36 hours that you have not already seen. Tapping a single-story alert opens the article. Severity "high" comes from the AI analysis, so alerts need `OLLAMA_API_KEY` (the keyword scan never rates a story high).
+
+   To do this the server keeps, for each browser that turns alerts on, its push address and your holdings' **names and symbols** (never quantities or amounts) in `DATA_DIR/push.json`. Turning the bell off, or *Erase data*, deletes them. Push needs HTTPS or `localhost`; on iPhone/iPad, add the app to the Home Screen first. On a host with a temporary disk (Railway), set `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (`npx web-push generate-vapid-keys`) so the keys survive redeploys; the app re-registers its alerts each time it is opened.
 
 The model only ever points at headlines by id, so every headline and link shown comes from the real news feed, never from the model. Only holding names and symbols are sent to the news sources and to Ollama, never quantities or amounts. The latest brief is cached in your encrypted vault.
 
@@ -49,7 +52,7 @@ Answers cite their sources inline, and a **Sources** list sits under each reply.
 
 - Everything (purchases, SIPs, ledgers, history) is stored **only in this browser's `localStorage`**, encrypted with **AES-256-GCM**. The key is derived from your passphrase with **PBKDF2-SHA256 (600,000 iterations, random salt)**, and every save uses a fresh IV.
 - The passphrase and key stay in memory only. You enter the passphrase once per visit, and the app locks itself after 15 minutes of inactivity (or when you click **Lock**).
-- The server stores nothing. It only fetches market prices and does the calculations: the browser sends records to it to be priced and gets them back.
+- The server stores nothing, except when you turn on push alerts: then it keeps your holdings' names and symbols (no amounts) to watch the news for you. It only fetches market prices and does the calculations: the browser sends records to it to be priced and gets them back.
 - **There is no passphrase recovery.** If you forget it, use *Forgot passphrase? Erase data* to start over.
 - Data is tied to this browser and address (`http://localhost:4000`). Clearing site data, using another browser or changing `PORT` means starting empty, so use **Backup** to download an encrypted `.json` file now and then, and *Restore from backup file* on the lock screen to bring it back. A backup opens with the passphrase that was in use when it was made.
 

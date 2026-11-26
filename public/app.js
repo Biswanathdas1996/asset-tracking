@@ -805,7 +805,132 @@ async function fetchNews(force = false) {
     btn.classList.remove('spinning');
     if (vault.unlocked) renderNews();
   }
+  syncPush();
 }
+
+// ---------- push alerts ----------
+// Opt-in Web Push: the server keeps this browser's push subscription with holding names/symbols only
+// (no quantities or amounts), rescans the news in the background and pushes new high-impact stories,
+// even while the app is closed.
+const PUSH_PREF = 'pushAlerts';
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
+const pushPref = () => { try { return localStorage.getItem(PUSH_PREF) === '1'; } catch { return false; } };
+const setPushPref = (on) => { try { localStorage.setItem(PUSH_PREF, on ? '1' : '0'); } catch { /* ignore */ } };
+let pushSyncedSig = null;
+
+function b64urlBytes(s) {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+const sameKey = (buf, bytes) => {
+  if (!buf) return false;
+  const a = new Uint8Array(buf);
+  return a.length === bytes.length && a.every((v, i) => v === bytes[i]);
+};
+
+async function swRegistration() {
+  await navigator.serviceWorker.register('sw.js');
+  return navigator.serviceWorker.ready;
+}
+
+/** Current subscription, recreated if the server's key changed. */
+async function pushSubscription(create) {
+  const reg = await swRegistration();
+  const { publicKey } = await api('/push/key');
+  const key = b64urlBytes(publicKey);
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && !sameKey(sub.options?.applicationServerKey, key)) { await sub.unsubscribe().catch(() => {}); sub = null; }
+  if (!sub && create) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  return sub;
+}
+
+function renderPushBtn() {
+  const on = pushPref() && pushSupported() && Notification.permission === 'granted';
+  const btn = $('#pushBtn');
+  btn.setAttribute('aria-pressed', String(on));
+  btn.innerHTML = icon(on ? 'bell-ring' : 'bell');
+  const tip = on ? 'Push alerts on: tap to turn off' : 'Turn on push alerts for high-impact news';
+  btn.dataset.tip = tip;
+  btn.setAttribute('aria-label', tip);
+}
+
+/** Send this browser's subscription and current holdings to the server. */
+async function syncPush(force = false) {
+  if (!vault.unlocked || !pushPref() || !pushSupported()) return;
+  if (Notification.permission !== 'granted') { setPushPref(false); renderPushBtn(); return; }
+  const list = newsHoldings().map(({ key, assetType, symbol, name }) => ({ key, assetType, symbol, name }));
+  if (!list.length) return;
+  const sig = newsSig(list);
+  if (!force && sig === pushSyncedSig) return;
+  try {
+    const sub = await pushSubscription(true);
+    await api('/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), holdings: list, seen: vault.data.meta.newsSeen || [] } });
+    pushSyncedSig = sig;
+    return sub;
+  } catch (e) {
+    console.warn('Push sync failed', e);
+    if (force) throw e;
+  }
+}
+
+async function enablePush() {
+  if (!pushSupported()) {
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    toast(!window.isSecureContext
+      ? 'Push alerts need HTTPS (or localhost).'
+      : ios ? 'On iPhone/iPad, add Asset Tracker to the Home Screen first (Share → Add to Home Screen), then turn alerts on from there.'
+        : 'This browser does not support push notifications.', 'error');
+    return;
+  }
+  if (!newsHoldings().length) { toast('Add a holding first, then turn on alerts.'); return; }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') {
+    toast(perm === 'denied' ? 'Notifications are blocked for this site. Allow them in the browser\'s site settings.' : 'Notification permission was not granted.', 'error');
+    return;
+  }
+  const btn = $('#pushBtn');
+  btn.disabled = true;
+  try {
+    setPushPref(true);
+    const sub = await syncPush(true);
+    await api('/push/test', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {});
+    toast('Push alerts on. You\'ll be notified of new high-impact stories, even when the app is closed.', 'success');
+  } catch (e) {
+    setPushPref(false);
+    toast(`Could not turn on push alerts: ${e.message}`, 'error');
+  } finally {
+    btn.disabled = false;
+    renderPushBtn();
+  }
+}
+
+async function disablePush({ quiet = false } = {}) {
+  setPushPref(false);
+  pushSyncedSig = null;
+  renderPushBtn();
+  if (!pushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub) {
+      await api('/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {});
+      await sub.unsubscribe();
+    }
+    if (!quiet) toast('Push alerts off');
+  } catch (e) {
+    if (!quiet) toast(`Could not turn off push alerts: ${e.message}`, 'error');
+  }
+}
+
+$('#pushBtn').addEventListener('click', () => (pushPref() && Notification.permission === 'granted' ? disablePush() : enablePush()));
+if (pushSupported()) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data?.type === 'push-resync') syncPush(true).catch(() => {});
+    if (e.data?.type === 'open-news' && vault.unlocked) { news.view = 'flagged'; news.filter = 'all'; renderNews(); $('#news').scrollIntoView({ block: 'start' }); }
+  });
+}
+renderPushBtn();
 
 function newsLabels() {
   const map = new Map(newsHoldings().map((h) => [h.key, {
@@ -1309,7 +1434,10 @@ function enterApp() {
   chartAnimate = true;
   $('#lock').hidden = true;
   $('#appShell').hidden = false;
-  load().then(() => { fetchHistory(); fetchNews(); });
+  pushSyncedSig = null;
+  renderPushBtn();
+  load().then(() => { fetchHistory(); fetchNews(); syncPush(); });
+  if (location.hash === '#news') setTimeout(() => $('#news').scrollIntoView({ block: 'start' }), 300);
 }
 
 function lockApp(message = '') {
@@ -1373,6 +1501,7 @@ $('#resetBtn').addEventListener('click', async () => {
   if (!(await confirmDialog({ title: 'Erase all data?', text: 'This deletes the encrypted portfolio saved in this browser. It cannot be undone.', ok: 'Continue' }))) return;
   if (!(await confirmDialog({ title: 'Are you absolutely sure?', text: 'Without your passphrase or a backup, the data is gone for good.', ok: 'Erase everything' }))) return;
   clearSession();
+  disablePush({ quiet: true });
   vault.reset();
   showLock();
   toast('All data erased. Create a new vault to start again.');

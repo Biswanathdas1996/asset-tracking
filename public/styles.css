@@ -192,6 +192,7 @@ kbd {
 .icon-btn.sm { width: 32px; height: 32px; border-radius: 8px; }
 .icon-btn.sm .i { width: 16px; height: 16px; }
 .icon-btn.danger:hover { color: var(--loss); background: var(--loss-soft); border-color: transparent; }
+.icon-btn[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 .spinning .i { animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

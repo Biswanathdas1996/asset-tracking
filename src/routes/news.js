@@ -10,8 +10,8 @@ const text = (v, max) => String(v ?? '').trim().slice(0, max);
  * POST /api/news/brief  { holdings: [{ key, assetType, symbol, name, dayChangePercent? }] }
  * Only names and symbols are needed (no quantities or amounts). The server stores nothing.
  */
-r.post('/news/brief', asyncRoute(async (req, res) => {
-  const list = req.body?.holdings;
+/** Validate the holdings list sent by the app. Shared with the push routes. */
+export function parseHoldings(list) {
   if (!Array.isArray(list)) throw new BadRequest('holdings must be an array');
   if (list.length > MAX_HOLDINGS) throw new BadRequest(`At most ${MAX_HOLDINGS} holdings per request`);
   const seen = new Set();
@@ -29,7 +29,11 @@ r.post('/news/brief', asyncRoute(async (req, res) => {
     holdings.push({ key, assetType: h.assetType, symbol, name, dayChangePercent: h.dayChangePercent == null || !Number.isFinite(dc) ? null : dc });
   }
   if (!holdings.length) throw new BadRequest('Add a holding to get news');
-  res.json(await newsBrief(holdings));
+  return holdings;
+}
+
+r.post('/news/brief', asyncRoute(async (req, res) => {
+  res.json(await newsBrief(parseHoldings(req.body?.holdings)));
 }));
 
 export default r;

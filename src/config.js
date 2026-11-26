@@ -19,6 +19,13 @@ export const config = {
   chatMaxSteps: Math.max(2, num(process.env.CHAT_MAX_STEPS, 8)),
   newsCacheMinutes: num(process.env.NEWS_CACHE_MINUTES, 15),
   newsLookbackDays: num(process.env.NEWS_LOOKBACK_DAYS, 7),
+  // Push notifications for new high-impact stories. Without fixed VAPID keys, keys are generated and
+  // kept in DATA_DIR; browsers re-subscribe automatically if they ever change.
+  vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
+  vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || '',
+  vapidSubject: process.env.VAPID_SUBJECT || 'mailto:admin@localhost',
+  pushCheckMinutes: Math.max(5, num(process.env.PUSH_CHECK_MINUTES, 15)),
+  dataDir: process.env.DATA_DIR || 'data',
 };
 
 /** The model is used when an API key is set, or when OLLAMA_HOST points at a self-hosted server. */

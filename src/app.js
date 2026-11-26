@@ -5,6 +5,7 @@ import marketRoutes from './routes/market.js';
 import valuationRoutes from './routes/valuation.js';
 import newsRoutes from './routes/news.js';
 import chatRoutes from './routes/chat.js';
+import pushRoutes from './routes/push.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -20,6 +21,7 @@ export function createApp() {
   app.use('/api', valuationRoutes);
   app.use('/api', newsRoutes);
   app.use('/api', chatRoutes);
+  app.use('/api', pushRoutes);
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
   app.use(express.static(path.join(here, '..', 'public')));
